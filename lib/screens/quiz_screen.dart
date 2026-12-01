@@ -165,6 +165,7 @@ class _QuizViewState extends State<QuizView> {
       _wrongAnswers.add(
         _WrongAnswer(
           term: question.entry.term,
+          reading: question.entry.reading,
           correctMeaning: question.entry.meaningMy,
           picked: question.options[index],
         ),
@@ -354,8 +355,20 @@ class _QuestionView extends StatelessWidget {
     return AppColors.borderLine;
   }
 
+  /// Furigana shown under the term after answering — null when there's
+  /// nothing meaningful to show (no reading field, e.g. some 文法 entries;
+  /// empty; or identical to the term, i.e. kana-only words).
+  String? get _furigana {
+    final reading = question.entry.reading?.trim();
+    if (reading == null || reading.isEmpty) return null;
+    if (reading == question.entry.term.trim()) return null;
+    return reading;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final furigana = _furigana;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -399,14 +412,34 @@ class _QuestionView extends StatelessWidget {
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: AppColors.borderLine),
                 ),
-                child: Text(
-                  question.entry.term,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.inkPrimary,
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      question.entry.term,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.inkPrimary,
+                      ),
+                    ),
+                    if (furigana != null) ...[
+                      const SizedBox(height: 6),
+                      AnimatedOpacity(
+                        opacity: answered ? 1 : 0,
+                        duration: const Duration(milliseconds: 180),
+                        child: Text(
+                          furigana,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: AppColors.inkSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               Positioned(
@@ -725,6 +758,10 @@ class _WrongAnswerRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final reading = wrong.reading?.trim();
+    final showReading =
+        reading != null && reading.isNotEmpty && reading != wrong.term.trim();
+
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
@@ -736,13 +773,26 @@ class _WrongAnswerRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            wrong.term,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.inkPrimary,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                wrong.term,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.inkPrimary,
+                ),
+              ),
+              if (showReading) ...[
+                const SizedBox(width: 6),
+                Text(
+                  reading,
+                  style: const TextStyle(fontSize: 13, color: AppColors.inkSecondary),
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 4),
           Text(
@@ -785,11 +835,13 @@ class _StatColumn extends StatelessWidget {
 class _WrongAnswer {
   const _WrongAnswer({
     required this.term,
+    required this.reading,
     required this.correctMeaning,
     required this.picked,
   });
 
   final String term;
+  final String? reading;
   final String correctMeaning;
   final String picked;
 }
