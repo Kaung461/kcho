@@ -570,7 +570,6 @@ class _DifficultyLabel extends StatelessWidget {
       child: Text(
         _text[value]!,
         style: TextStyle(
-          inherit: false,
           color: selected ? CupertinoColors.white : AppColors.inkPrimary,
           fontWeight: FontWeight.w600,
         ),
@@ -600,7 +599,6 @@ class _SessionSizeLabel extends StatelessWidget {
       child: Text(
         _text[value]!,
         style: TextStyle(
-          inherit: false,
           color: selected ? CupertinoColors.white : AppColors.inkPrimary,
           fontWeight: FontWeight.w600,
         ),

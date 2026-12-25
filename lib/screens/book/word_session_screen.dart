@@ -42,7 +42,6 @@ class _WordSessionScreenState extends State<WordSessionScreen> {
       child: Text(
         text,
         style: TextStyle(
-          inherit: false,
           color: selected ? CupertinoColors.white : AppColors.inkPrimary,
           fontWeight: FontWeight.w600,
         ),
