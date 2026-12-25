@@ -15,6 +15,7 @@ import 'services/diary_repository.dart';
 import 'services/entry_repository.dart';
 import 'services/quiz_confusion_service.dart';
 import 'services/reading_repository.dart';
+import 'services/speedmaster_progress_service.dart';
 import 'services/study_log_service.dart';
 import 'services/sync_service.dart';
 import 'theme/app_colors.dart';
@@ -33,6 +34,7 @@ Future<void> main() async {
   final diaryBox = await Hive.openBox<DiaryEntry>(DiaryRepository.boxName);
   final studyLogBox = await Hive.openBox<dynamic>(StudyLogService.boxName);
   final quizConfusionBox = await Hive.openBox<dynamic>(QuizConfusionService.boxName);
+  final speedmasterProgressBox = await Hive.openBox<dynamic>(SpeedmasterProgressService.boxName);
 
   final repository = EntryRepository(box);
   await repository.seedIfEmpty();
@@ -40,6 +42,7 @@ Future<void> main() async {
   final diaryRepository = DiaryRepository(diaryBox);
   final studyLog = StudyLogService(studyLogBox);
   final quizConfusions = QuizConfusionService(quizConfusionBox);
+  final speedmasterProgress = SpeedmasterProgressService(speedmasterProgressBox);
   final tabController = CupertinoTabController();
 
   SyncService(
@@ -47,6 +50,7 @@ Future<void> main() async {
     readingBox: readingBox,
     diaryBox: diaryBox,
     studyLogBox: studyLogBox,
+    speedmasterProgressBox: speedmasterProgressBox,
   ).start();
 
   runApp(
@@ -56,6 +60,7 @@ Future<void> main() async {
       diaryRepository: diaryRepository,
       studyLog: studyLog,
       quizConfusions: quizConfusions,
+      speedmasterProgress: speedmasterProgress,
       tabController: tabController,
     ),
   );
@@ -68,6 +73,7 @@ class KchoApp extends StatelessWidget {
     required this.diaryRepository,
     required this.studyLog,
     required this.quizConfusions,
+    required this.speedmasterProgress,
     required this.tabController,
     super.key,
   });
@@ -77,6 +83,7 @@ class KchoApp extends StatelessWidget {
   final DiaryRepository diaryRepository;
   final StudyLogService studyLog;
   final QuizConfusionService quizConfusions;
+  final SpeedmasterProgressService speedmasterProgress;
   final CupertinoTabController tabController;
 
   @override
@@ -87,6 +94,7 @@ class KchoApp extends StatelessWidget {
       diaryRepository: diaryRepository,
       studyLog: studyLog,
       quizConfusions: quizConfusions,
+      speedmasterProgress: speedmasterProgress,
       tabController: tabController,
       child: const CupertinoApp(
         title: 'K帳',

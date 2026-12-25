@@ -49,9 +49,18 @@ class QuizService {
     int questionCount = sessionSize,
     QuizDifficulty difficulty = QuizDifficulty.hard,
     QuizConfusionService? confusions,
+    List<Entry>? poolOverride,
   }) {
     final rng = random ?? Random();
-    final pool = repo.all().where((e) => e.meaningMy.trim().isNotEmpty).toList();
+    // A null poolOverride means "the normal 復習 tab" — draw only from
+    // entries that are actually in today's-review rotation. A
+    // スピードマスター word starts out of rotation (inReview == false) until
+    // its Unit is completed, so it doesn't show up here before then; a
+    // caller that passes poolOverride (e.g. a Unit-scoped quiz) bypasses
+    // this on purpose.
+    final pool = (poolOverride ?? repo.all().where((e) => e.inReview).toList())
+        .where((e) => e.meaningMy.trim().isNotEmpty)
+        .toList();
     if (pool.isEmpty) return [];
 
     final now = DateTime.now();

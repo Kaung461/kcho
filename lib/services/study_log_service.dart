@@ -38,17 +38,30 @@ class StudyLogService {
 
   int get reviewedToday => reviewedOn(DateTime.now());
 
+  /// Monday/Saturday are the 「本」 book's rest days (see
+  /// speedmaster_schedule.dart) — [currentStreak] passes through them
+  /// without requiring a review and without breaking the streak.
+  bool _isRestDay(DateTime day) => day.weekday == DateTime.monday || day.weekday == DateTime.saturday;
+
   /// Consecutive days with at least one review, ending today — or ending
   /// yesterday if today's review hasn't happened yet, so the streak
-  /// doesn't appear broken before the day is over.
+  /// doesn't appear broken before the day is over. Monday/Saturday are
+  /// skipped over regardless of whether they have a review (rest days).
   int get currentStreak {
     final log = _read();
+    bool studied(DateTime d) => (log[_dateKey(d)] ?? 0) > 0;
+
     var day = DateTime.now();
-    if ((log[_dateKey(day)] ?? 0) == 0) {
+    if (!studied(day) && !_isRestDay(day)) {
       day = day.subtract(const Duration(days: 1));
     }
     var streak = 0;
-    while ((log[_dateKey(day)] ?? 0) > 0) {
+    while (true) {
+      if (_isRestDay(day)) {
+        day = day.subtract(const Duration(days: 1));
+        continue;
+      }
+      if (!studied(day)) break;
       streak++;
       day = day.subtract(const Duration(days: 1));
     }

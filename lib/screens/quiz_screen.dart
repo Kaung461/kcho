@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/cupertino.dart';
 
 import '../app_scope.dart';
+import '../models/entry.dart';
 import '../services/quiz_service.dart';
 import '../services/settings_store.dart';
 import '../services/sm2_service.dart';
@@ -49,7 +50,17 @@ const Duration _advanceDelay = Duration(milliseconds: 900);
 /// Quiz body — embedded inside [ReviewScreen] alongside [FlashcardView].
 /// No Scaffold/nav bar of its own.
 class QuizView extends StatefulWidget {
-  const QuizView({super.key});
+  const QuizView({super.key, this.entries, this.onSessionComplete});
+
+  /// When non-null, the quiz draws questions and distractors only from
+  /// this list instead of the full repository — used by WordSessionScreen
+  /// to scope a quiz to a single スピードマスター Unit.
+  final List<Entry>? entries;
+
+  /// Notified once, right when a session ends (regardless of score) —
+  /// used by WordSessionScreen to record Unit progress. Pure notification
+  /// hook; doesn't affect scoring.
+  final void Function(int score, int total)? onSessionComplete;
 
   @override
   State<QuizView> createState() => _QuizViewState();
@@ -99,7 +110,9 @@ class _QuizViewState extends State<QuizView> {
   void _start() {
     final repo = AppScope.of(context);
     final confusions = AppScope.quizConfusionsOf(context);
-    final pool = repo.all().where((e) => e.meaningMy.trim().isNotEmpty).toList();
+    final pool = (widget.entries ?? repo.all().where((e) => e.inReview).toList())
+        .where((e) => e.meaningMy.trim().isNotEmpty)
+        .toList();
     if (pool.length < 4) {
       showCupertinoDialog<void>(
         context: context,
@@ -123,6 +136,7 @@ class _QuizViewState extends State<QuizView> {
       questionCount: _questionCountFor(_sessionSize),
       difficulty: _difficulty,
       confusions: confusions,
+      poolOverride: widget.entries,
     );
     setState(() {
       _questions = questions;
@@ -189,8 +203,9 @@ class _QuizViewState extends State<QuizView> {
     await Future<void>.delayed(_advanceDelay);
     if (!mounted) return;
 
+    final isLastQuestion = _current + 1 >= _questions.length;
     setState(() {
-      if (_current + 1 >= _questions.length) {
+      if (isLastQuestion) {
         _phase = _Phase.done;
       } else {
         _current++;
@@ -198,6 +213,9 @@ class _QuizViewState extends State<QuizView> {
         _answered = false;
       }
     });
+    if (isLastQuestion) {
+      widget.onSessionComplete?.call(_score, _questions.length);
+    }
   }
 
   @override
@@ -209,6 +227,7 @@ class _QuizViewState extends State<QuizView> {
           onDifficultyChanged: _onDifficultyChanged,
           sessionSize: _sessionSize,
           onSessionSizeChanged: _onSessionSizeChanged,
+          entries: widget.entries,
         ),
       _Phase.running => _QuestionView(
           question: _questions[_current],
@@ -239,6 +258,7 @@ class _IdleView extends StatelessWidget {
     required this.onDifficultyChanged,
     required this.sessionSize,
     required this.onSessionSizeChanged,
+    this.entries,
   });
 
   final VoidCallback onStart;
@@ -246,11 +266,14 @@ class _IdleView extends StatelessWidget {
   final ValueChanged<QuizDifficulty> onDifficultyChanged;
   final QuizSessionSize sessionSize;
   final ValueChanged<QuizSessionSize> onSessionSizeChanged;
+  final List<Entry>? entries;
 
   @override
   Widget build(BuildContext context) {
     final repo = AppScope.of(context);
-    final poolSize = repo.all().where((e) => e.meaningMy.trim().isNotEmpty).length;
+    final poolSize = (entries ?? repo.all().where((e) => e.inReview).toList())
+        .where((e) => e.meaningMy.trim().isNotEmpty)
+        .length;
     final sessionCount = poolSize >= QuizService.sessionSize ? QuizService.sessionSize : poolSize;
 
     return Center(

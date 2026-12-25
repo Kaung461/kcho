@@ -22,6 +22,10 @@ class Entry extends HiveObject {
     this.repetitions = 0,
     DateTime? nextReviewDate,
     DateTime? updatedAt,
+    this.source,
+    this.part,
+    this.unit,
+    this.inReview = true,
   })  : nextReviewDate = nextReviewDate ?? DateTime.now(),
         updatedAt = updatedAt ?? createdAt;
 
@@ -70,6 +74,24 @@ class Entry extends HiveObject {
   /// entry id edited on two different devices (last write wins).
   DateTime updatedAt;
 
+  // --- 「本」(Speedmaster-style Unit book) fields — see SpeedmasterImport ---
+
+  /// Which imported word book this entry came from (e.g. `"speedmaster"`),
+  /// or null for a word the user entered directly — the original flow,
+  /// unaffected by any of this.
+  String? source;
+
+  /// 1-indexed Part/Unit within [source]'s book, or null when [source] is
+  /// null.
+  int? part;
+  int? unit;
+
+  /// Whether this entry counts toward "今日の復習" (today's review) totals
+  /// and the quiz/flashcard pools used there. True for every entry created
+  /// the original way; a freshly-imported book word starts false until its
+  /// Unit is completed (see SpeedmasterProgressService).
+  bool inReview;
+
   bool get isTango => type == EntryType.tango;
 
   /// Mastered = answered correctly at least 3 times with no wrong answers.
@@ -108,6 +130,10 @@ class Entry extends HiveObject {
         'repetitions': repetitions,
         'nextReviewDate': nextReviewDate.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
+        'source': source,
+        'part': part,
+        'unit': unit,
+        'inReview': inReview,
       };
 
   /// Inverse of [toJson] — used by [SyncService] to rebuild an [Entry] read
@@ -132,6 +158,10 @@ class Entry extends HiveObject {
             : DateTime.parse(json['nextReviewDate'] as String),
         updatedAt:
             json['updatedAt'] == null ? null : DateTime.parse(json['updatedAt'] as String),
+        source: json['source'] as String?,
+        part: json['part'] as int?,
+        unit: json['unit'] as int?,
+        inReview: json['inReview'] as bool? ?? true,
       );
 }
 
@@ -167,13 +197,20 @@ class EntryAdapter extends TypeAdapter<Entry> {
       // Field 14 is absent on records written before sync was added —
       // fall back to createdAt, same as the Entry constructor's default.
       updatedAt: fields[14] as DateTime?,
+      // Fields 15-18 are absent on records written before the 「本」
+      // feature was added — fall back to "not from any book", same as the
+      // Entry constructor's defaults.
+      source: fields[15] as String?,
+      part: fields[16] as int?,
+      unit: fields[17] as int?,
+      inReview: fields[18] as bool? ?? true,
     );
   }
 
   @override
   void write(BinaryWriter writer, Entry obj) {
     writer
-      ..writeByte(15)
+      ..writeByte(19)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -203,7 +240,15 @@ class EntryAdapter extends TypeAdapter<Entry> {
       ..writeByte(13)
       ..write(obj.nextReviewDate)
       ..writeByte(14)
-      ..write(obj.updatedAt);
+      ..write(obj.updatedAt)
+      ..writeByte(15)
+      ..write(obj.source)
+      ..writeByte(16)
+      ..write(obj.part)
+      ..writeByte(17)
+      ..write(obj.unit)
+      ..writeByte(18)
+      ..write(obj.inReview);
   }
 
   @override

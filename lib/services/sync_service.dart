@@ -9,6 +9,7 @@ import '../models/diary_entry.dart';
 import '../models/entry.dart';
 import '../models/reading_passage.dart';
 import 'auth_service.dart';
+import 'speedmaster_progress_service.dart';
 
 /// Mirrors the local Hive boxes to Cloud Firestore under `users/{uid}/...`,
 /// so the same signed-in account sees the same data on every device. Hive
@@ -38,15 +39,18 @@ class SyncService {
     required Box<ReadingPassage> readingBox,
     required Box<DiaryEntry> diaryBox,
     required Box<dynamic> studyLogBox,
+    required Box<dynamic> speedmasterProgressBox,
   })  : _entryBox = entryBox,
         _readingBox = readingBox,
         _diaryBox = diaryBox,
-        _studyLogBox = studyLogBox;
+        _studyLogBox = studyLogBox,
+        _progressBox = speedmasterProgressBox;
 
   final Box<Entry> _entryBox;
   final Box<ReadingPassage> _readingBox;
   final Box<DiaryEntry> _diaryBox;
   final Box<dynamic> _studyLogBox;
+  final Box<dynamic> _progressBox;
   static const String _studyLogMapKey = 'log';
 
   StreamSubscription<User?>? _authSub;
@@ -88,11 +92,13 @@ class SyncService {
     _watchLocalReading(usersRoot);
     _watchLocalDiary(usersRoot);
     _watchLocalStudyLog(usersRoot);
+    _watchLocalProgress(usersRoot);
 
     _listenRemoteEntries(usersRoot);
     _listenRemoteReading(usersRoot);
     _listenRemoteDiary(usersRoot);
     _listenRemoteStudyLog(usersRoot);
+    _listenRemoteProgress(usersRoot);
   }
 
   // ---- local -> cloud ----
@@ -147,6 +153,21 @@ class SyncService {
     _activeSubs.add(
       _studyLogBox.watch(key: _studyLogMapKey).listen((_) {
         doc.set(_readStudyLog()).ignore();
+      }, onError: (_) {},),
+    );
+  }
+
+  void _watchLocalProgress(DocumentReference<Map<String, dynamic>> usersRoot) {
+    final col = usersRoot.collection('progress');
+    _activeSubs.add(
+      _progressBox.watch().listen((event) {
+        final key = event.key as String;
+        if (event.deleted) {
+          col.doc(key).set(_tombstone()).ignore();
+        } else {
+          final raw = _progressBox.get(key);
+          if (raw is Map) col.doc(key).set(Map<String, dynamic>.from(raw)).ignore();
+        }
       }, onError: (_) {},),
     );
   }
@@ -237,6 +258,35 @@ class SyncService {
     );
   }
 
+  void _listenRemoteProgress(DocumentReference<Map<String, dynamic>> usersRoot) {
+    _activeSubs.add(
+      usersRoot.collection('progress').snapshots().listen((snap) {
+        for (final change in snap.docChanges) {
+          final id = change.doc.id;
+          if (change.type == DocumentChangeType.removed) {
+            if (_progressBox.containsKey(id)) _progressBox.delete(id);
+            continue;
+          }
+          final data = change.doc.data();
+          if (data == null) continue;
+          if (data['_deleted'] == true) {
+            if (_progressBox.containsKey(id)) _progressBox.delete(id);
+            continue;
+          }
+          final remote = SpeedmasterProgress.fromJson(data);
+          final localRaw = _progressBox.get(id);
+          final local = localRaw is Map
+              ? SpeedmasterProgress.fromJson(Map<String, dynamic>.from(localRaw))
+              : null;
+          if (local == null || remote.updatedAt.isAfter(local.updatedAt)) {
+            _progressBox.put(id, remote.toJson());
+          }
+          // Else local is same-or-newer — skip (this is the loop-breaker).
+        }
+      }, onError: (_) {},),
+    );
+  }
+
   Map<String, dynamic> _tombstone() => {
         '_deleted': true,
         '_deletedAt': DateTime.now().toIso8601String(),
@@ -286,6 +336,7 @@ class SyncService {
       (e) => e.toJson(),
     );
     await _bootstrapStudyLog(usersRoot);
+    await _bootstrapProgress(usersRoot);
 
     await prefs.setBool(flagKey, true);
   }
@@ -346,6 +397,36 @@ class SyncService {
       if (!remoteIds.contains(key)) {
         final value = box.get(key);
         if (value != null) await col.doc(key).set(toJson(value));
+      }
+    }
+  }
+
+  /// Same newer-wins merge as [_bootstrapEntries] — a Unit's progress can
+  /// also be updated independently on two devices.
+  Future<void> _bootstrapProgress(DocumentReference<Map<String, dynamic>> usersRoot) async {
+    final col = usersRoot.collection('progress');
+    final remoteDocs = await col.get();
+    final remoteById = {for (final d in remoteDocs.docs) d.id: d.data()};
+
+    for (final entry in remoteById.entries) {
+      if (entry.value['_deleted'] == true) {
+        if (_progressBox.containsKey(entry.key)) await _progressBox.delete(entry.key);
+        continue;
+      }
+      final remote = SpeedmasterProgress.fromJson(entry.value);
+      final localRaw = _progressBox.get(entry.key);
+      final local =
+          localRaw is Map ? SpeedmasterProgress.fromJson(Map<String, dynamic>.from(localRaw)) : null;
+      if (local == null || remote.updatedAt.isAfter(local.updatedAt)) {
+        await _progressBox.put(entry.key, remote.toJson());
+      } else if (local.updatedAt.isAfter(remote.updatedAt)) {
+        await col.doc(entry.key).set(local.toJson());
+      }
+    }
+    for (final key in _progressBox.keys.cast<String>()) {
+      if (!remoteById.containsKey(key)) {
+        final raw = _progressBox.get(key);
+        if (raw is Map) await col.doc(key).set(Map<String, dynamic>.from(raw));
       }
     }
   }

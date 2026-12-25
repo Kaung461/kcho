@@ -12,7 +12,12 @@ import '../widgets/type_segmented_control.dart';
 /// header row since the parent nav bar's middle is taken by the
 /// カード/クイズ switch.
 class FlashcardView extends StatefulWidget {
-  const FlashcardView({super.key});
+  const FlashcardView({super.key, this.entries});
+
+  /// When non-null, shows exactly this list instead of the repo-driven
+  /// 単語/文法 filter (segmented control hidden too) — used by
+  /// WordSessionScreen to scope flashcards to a single スピードマスター Unit.
+  final List<Entry>? entries;
 
   @override
   State<FlashcardView> createState() => _FlashcardViewState();
@@ -37,10 +42,48 @@ class _FlashcardViewState extends State<FlashcardView> {
     if (_pageController.hasClients) _pageController.jumpToPage(0);
   }
 
+  Widget _body(List<Entry> entries) {
+    if (entries.isEmpty) {
+      return const Center(
+        child: Text(
+          'カードがありません。',
+          style: TextStyle(color: AppColors.inkSecondary),
+        ),
+      );
+    }
+    final safeIndex = _index.clamp(0, entries.length - 1);
+    return Column(
+      children: [
+        Expanded(
+          child: PageView.builder(
+            controller: _pageController,
+            itemCount: entries.length,
+            onPageChanged: (i) => setState(() => _index = i),
+            itemBuilder: (context, i) => _Flashcard(
+              key: ValueKey(entries[i].id),
+              entry: entries[i],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16, top: 4),
+          child: Text(
+            '${safeIndex + 1} / ${entries.length}',
+            style: const TextStyle(color: AppColors.inkSecondary),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final repo = AppScope.of(context);
+    final overrideEntries = widget.entries;
+    if (overrideEntries != null) {
+      return _body(overrideEntries);
+    }
 
+    final repo = AppScope.of(context);
     return Column(
       children: [
         Padding(
@@ -53,40 +96,8 @@ class _FlashcardViewState extends State<FlashcardView> {
         Expanded(
           child: ValueListenableBuilder<Box<Entry>>(
             valueListenable: repo.listenable(),
-            builder: (context, _, __) {
-              final entries = repo.byType(_type);
-              if (entries.isEmpty) {
-                return const Center(
-                  child: Text(
-                    'カードがありません。',
-                    style: TextStyle(color: AppColors.inkSecondary),
-                  ),
-                );
-              }
-              final safeIndex = _index.clamp(0, entries.length - 1);
-              return Column(
-                children: [
-                  Expanded(
-                    child: PageView.builder(
-                      controller: _pageController,
-                      itemCount: entries.length,
-                      onPageChanged: (i) => setState(() => _index = i),
-                      itemBuilder: (context, i) => _Flashcard(
-                        key: ValueKey(entries[i].id),
-                        entry: entries[i],
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16, top: 4),
-                    child: Text(
-                      '${safeIndex + 1} / ${entries.length}',
-                      style: const TextStyle(color: AppColors.inkSecondary),
-                    ),
-                  ),
-                ],
-              );
-            },
+            builder: (context, _, __) =>
+                _body(repo.byType(_type).where((e) => e.inReview).toList()),
           ),
         ),
       ],

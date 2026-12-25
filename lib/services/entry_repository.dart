@@ -3,6 +3,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/entry.dart';
+import 'speedmaster_import.dart';
 
 /// Thin wrapper around the Hive box that stores every [Entry].
 class EntryRepository {
@@ -38,6 +39,10 @@ class EntryRepository {
     required String meaningMy,
     required String exampleSentence,
     String? reading,
+    String? source,
+    int? part,
+    int? unit,
+    bool inReview = true,
   }) async {
     final now = DateTime.now();
     final entry = Entry(
@@ -49,9 +54,72 @@ class EntryRepository {
       exampleSentence: exampleSentence.trim(),
       createdAt: now,
       updatedAt: now,
+      source: source,
+      part: part,
+      unit: unit,
+      inReview: inReview,
     );
     await _box.put(entry.id, entry);
     return entry;
+  }
+
+  /// Bulk-imports already-parsed 「スピードマスター」 rows (see
+  /// speedmaster_import.dart) via a single [Box.putAll] — this app's Hive
+  /// box is the source of truth, so there is no separate Firestore write
+  /// batch; [SyncService] mirrors the box change to Firestore the same way
+  /// it mirrors every other local write. Skips rows that already exist
+  /// (same source+part+unit+term) and returns how many were actually added.
+  Future<int> createManySpeedmasterBatch(List<ParsedWordRow> rows) async {
+    final existingKeys = _box.values
+        .where((e) => e.source == kSpeedmasterSource)
+        .map((e) => (e.part, e.unit, e.term))
+        .toSet();
+
+    final now = DateTime.now();
+    final toAdd = <String, Entry>{};
+    for (final row in rows) {
+      final key = (row.part, row.unit, row.term);
+      if (existingKeys.contains(key)) continue;
+      existingKeys.add(key);
+      final entry = Entry(
+        id: _uuid.v4(),
+        type: EntryType.tango,
+        term: row.term,
+        reading: row.reading.isEmpty ? null : row.reading,
+        meaningMy: row.meaningMy,
+        exampleSentence: row.exampleSentence,
+        createdAt: now,
+        updatedAt: now,
+        source: kSpeedmasterSource,
+        part: row.part,
+        unit: row.unit,
+        inReview: false,
+      );
+      toAdd[entry.id] = entry;
+    }
+
+    await _box.putAll(toAdd);
+    return toAdd.length;
+  }
+
+  /// Flips [inReview] on for every entry in [ids] and pushes
+  /// [Entry.nextReviewDate] to no earlier than tomorrow, so a Unit just
+  /// marked complete doesn't flood "今日の復習" the same day — a safety net
+  /// alongside (not a replacement for) Sm2Service's own per-answer
+  /// scheduling, which already does this for any word actually quizzed.
+  Future<void> markInReview(List<String> ids) async {
+    final tomorrow = DateTime.now().add(const Duration(days: 1));
+    final startOfTomorrow = DateTime(tomorrow.year, tomorrow.month, tomorrow.day);
+    for (final id in ids) {
+      final entry = _box.get(id);
+      if (entry == null) continue;
+      entry.inReview = true;
+      if (entry.nextReviewDate.isBefore(startOfTomorrow)) {
+        entry.nextReviewDate = startOfTomorrow;
+      }
+      entry.updatedAt = DateTime.now();
+      await _box.put(entry.id, entry);
+    }
   }
 
   /// Stamps [Entry.updatedAt] so [SyncService] can tell which device's copy
