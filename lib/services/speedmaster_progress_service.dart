@@ -91,6 +91,11 @@ class SpeedmasterProgressService {
 
   bool isCompleted(int part, int unit) => get(part, unit)?.isCompleted ?? false;
 
+  /// Clears a Unit's progress record entirely — used when "このUnitを全部
+  /// 削除" removes every word in the Unit, so a re-pasted Unit later
+  /// starts fresh rather than already showing as completed.
+  Future<void> clear(int part, int unit) => _box.delete(speedmasterProgressKey(part, unit));
+
   /// Records the end of a Unit session — called regardless of pass/fail.
   /// [score] is a 0.0-1.0 fraction. `lastStudiedAt` always updates;
   /// `completedAt` is set once (first pass only) and `bestScore` only

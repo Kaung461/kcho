@@ -10,6 +10,7 @@ import '../../services/speedmaster_schedule.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/add_entry_action_sheet.dart';
 import '../../widgets/more_menu_button.dart';
+import 'unit_word_list_screen.dart';
 import 'word_session_screen.dart';
 
 /// 「本」screen: a Unit grid for スピードマスター, plus today's plan and
@@ -42,6 +43,14 @@ class BookScreen extends StatelessWidget {
             }
           },
         ),
+      ),
+    );
+  }
+
+  Future<void> _openUnitWordList(BuildContext context, int part, int unit) async {
+    await Navigator.of(context).push(
+      CupertinoPageRoute<void>(
+        builder: (_) => UnitWordListScreen(part: part, unit: unit),
       ),
     );
   }
@@ -142,6 +151,7 @@ class BookScreen extends StatelessWidget {
                               onTap: (wordCounts[key] ?? 0) == 0
                                   ? null
                                   : () => _openUnit(context, repo, progressService, part, unit),
+                              onLongPress: () => _openUnitWordList(context, part, unit),
                             );
                           },
                           childCount: kSpeedmasterUnitCounts[part]!,
@@ -256,6 +266,7 @@ class _UnitTile extends StatelessWidget {
     required this.wordCount,
     required this.completed,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final int unit;
@@ -263,11 +274,17 @@ class _UnitTile extends StatelessWidget {
   final bool completed;
   final VoidCallback? onTap;
 
+  /// Long-press opens the Unit's word list (view/edit/delete) — a
+  /// separate gesture from [onTap] (カード/クイズ) so a normal tap never
+  /// accidentally lands on a destructive screen.
+  final VoidCallback onLongPress;
+
   @override
   Widget build(BuildContext context) {
     final empty = wordCount == 0;
     return GestureDetector(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Container(
         decoration: BoxDecoration(
           color: completed ? AppColors.successGreen.withValues(alpha: 0.12) : AppColors.cardBackground,

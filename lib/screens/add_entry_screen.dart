@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 
 import '../app_scope.dart';
@@ -37,6 +39,11 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
   bool _showAiSuggestionNotice = false;
   bool _autoFillIncomplete = false;
 
+  /// True right after confirming delete, while the 5-second "元に戻す"
+  /// window is open — see [_confirmDelete]/[_undoDelete].
+  bool _deleted = false;
+  Timer? _undoTimer;
+
   bool get _isEditing => widget.existing != null;
 
   @override
@@ -52,6 +59,7 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
 
   @override
   void dispose() {
+    _undoTimer?.cancel();
     _term.dispose();
     _reading.dispose();
     _meaning.dispose();
@@ -178,8 +186,23 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
     if (shouldDelete ?? false) {
       await repo.delete(widget.existing!);
       await quizConfusions.forgetEntry(widget.existing!.id);
-      navigator.pop();
+      if (!mounted) return;
+      // Don't pop yet — give a 5-second "元に戻す" window first. The entry
+      // is already gone from the box at this point; undo just re-saves
+      // the same (still in-memory) Entry object.
+      setState(() => _deleted = true);
+      _undoTimer = Timer(const Duration(seconds: 5), () {
+        if (mounted) navigator.pop();
+      });
     }
+  }
+
+  Future<void> _undoDelete() async {
+    _undoTimer?.cancel();
+    final repo = AppScope.of(context);
+    await repo.save(widget.existing!);
+    if (!mounted) return;
+    Navigator.of(context).pop();
   }
 
   @override
@@ -190,14 +213,18 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
       navigationBar: CupertinoNavigationBar(
         transitionBetweenRoutes: false,
         middle: Text(_isEditing ? '編集' : '新規登録'),
-        trailing: CupertinoButton(
-          padding: EdgeInsets.zero,
-          onPressed: _save,
-          child: const Text('保存'),
-        ),
+        trailing: _deleted
+            ? null
+            : CupertinoButton(
+                padding: EdgeInsets.zero,
+                onPressed: _save,
+                child: const Text('保存'),
+              ),
       ),
       child: SafeArea(
-        child: ListView(
+        child: _deleted
+            ? _DeletedView(onUndo: _undoDelete)
+            : ListView(
           padding: const EdgeInsets.symmetric(vertical: 16),
           children: [
             Padding(
@@ -295,6 +322,36 @@ class _AddEntryScreenState extends State<AddEntryScreen> {
               ),
             ],
             const SizedBox(height: 32),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Replaces the form for 5 seconds right after a delete is confirmed — see
+/// [_AddEntryScreenState._confirmDelete]/[_undoDelete].
+class _DeletedView extends StatelessWidget {
+  const _DeletedView({required this.onUndo});
+
+  final VoidCallback onUndo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(CupertinoIcons.trash, size: 40, color: AppColors.errorRed),
+            const SizedBox(height: 16),
+            const Text(
+              '削除しました',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.inkPrimary),
+            ),
+            const SizedBox(height: 16),
+            CupertinoButton.filled(onPressed: onUndo, child: const Text('元に戻す')),
           ],
         ),
       ),
